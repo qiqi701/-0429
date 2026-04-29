@@ -1,0 +1,96 @@
+{
+  "name": "七猫小说下载",
+  "version": "1.0.1",
+  "description": "从七猫小说 IAA 分销平台批量下载小说的免费章节内容",
+  "author": "WALL-E",
+  "created": "2026-04-22",
+  "location": "批量制作/七猫小说下载/七猫下载skill",
+
+  "capabilities": [
+    {
+      "name": "download_novels",
+      "description": "批量下载小说",
+      "params": {
+        "books_count": {"type": "number", "default": 5, "description": "下载书籍数量"},
+        "chapters_per_book": {"type": "number", "default": 3, "description": "每本下载章节数"},
+        "output_dir": {"type": "string", "default": "", "description": "输出目录；空则见环境变量 QIMAO_DEFAULT_OUTPUT"}
+      },
+      "returns": {"type": "object", "description": "下载结果统计"}
+    },
+    {
+      "name": "get_booklist",
+      "description": "获取书单列表",
+      "params": {
+        "page": {"type": "number", "default": 1},
+        "page_size": {"type": "number", "default": 20}
+      },
+      "returns": {"type": "array", "description": "书籍 ID 列表"}
+    },
+    {
+      "name": "get_book_info",
+      "description": "获取书籍信息",
+      "params": {
+        "book_id": {"type": "number", "description": "书籍 ID"}
+      },
+      "returns": {"type": "object", "description": "书籍信息"}
+    },
+    {
+      "name": "get_chapter_content",
+      "description": "获取章节内容",
+      "params": {
+        "book_id": {"type": "number", "description": "书籍 ID"}
+      },
+      "returns": {"type": "array", "description": "章节列表"}
+    }
+  ],
+
+  "config": {
+    "api": {
+      "base_url": "https://new-media-iaa-mapi.qimao.com/mapi/v1",
+      "admin_account_name": "",
+      "access_key": "",
+      "secret_key": ""
+    },
+    "download": {
+      "qps_delay": 0.6,
+      "timeout": 30
+    },
+    "paths": {
+      "default_output": ""
+    }
+  },
+
+  "examples": [
+    {
+      "name": "下载 5 本小说",
+      "description": "下载最新的 5 本小说，每本 3 章免费章节",
+      "call": {
+        "action": "download_novels",
+        "params": {"books_count": 5}
+      }
+    },
+    {
+      "name": "下载 20 本小说",
+      "description": "下载 20 本小说到指定目录",
+      "call": {
+        "action": "download_novels",
+        "params": {"books_count": 20, "output_dir": "/path/to/output"}
+      }
+    },
+    {
+      "name": "完整工作流",
+      "description": "获取书单→下载小说→整理文件",
+      "steps": [
+        {"action": "get_booklist", "params": {"page_size": 10}},
+        {"action": "download_novels", "params": {"books_count": 10}},
+        {"action": "organize_files", "params": {}}
+      ]
+    }
+  ],
+
+  "limitations": [
+    "七猫 API 只提供免费章节（通常 3 章）",
+    "API 频控限制：2 次/秒",
+    "需要有效的账号配置（admin_account_name, access_key, secret_key），经环境变量注入"
+  ]
+}

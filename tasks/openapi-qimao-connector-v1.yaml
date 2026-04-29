@@ -1,0 +1,445 @@
+openapi: 3.0.3
+info:
+  title: 本地小说视频生产编排 API
+  version: 0.2.0
+  description: |
+    当前工作区实际运行的是本地 Express 编排服务，而不是远程七猫连接器 BFF。
+    该服务负责：
+    - 读取番茄缓存和本地小说素材
+    - 扫描本地素材库与输出目录
+    - 提交 Python 下载/渲染脚本任务
+    - 提供成片与正文的本地读取接口
+
+servers:
+  - url: http://127.0.0.1:8787
+    description: 本地 API
+
+tags:
+  - name: Health
+  - name: Tomato
+  - name: Materials
+  - name: Videos
+  - name: Novels
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: 检查本地依赖与目录状态
+      operationId: getHealth
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  /api/tomato/scan:
+    post:
+      tags: [Tomato]
+      summary: 提交番茄短篇全量扫描任务
+      operationId: scanTomato
+      responses:
+        '202':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductionTask'
+
+  /api/tomato/books:
+    get:
+      tags: [Tomato]
+      summary: 获取番茄缓存和本地小说聚合书单
+      operationId: listTomatoBooks
+      parameters:
+        - in: query
+          name: date
+          schema:
+            type: string
+        - in: query
+          name: minWordCount
+          schema:
+            type: integer
+        - in: query
+          name: maxWordCount
+          schema:
+            type: integer
+        - in: query
+          name: source
+          schema:
+            type: string
+            enum: [All, Fanqie, QiMao]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TomatoNovel'
+        '500':
+          description: 服务端错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/tomato/download:
+    post:
+      tags: [Tomato]
+      summary: 提交番茄下载任务
+      operationId: downloadTomato
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [top20, today30]
+      responses:
+        '202':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductionTask'
+
+  /api/materials:
+    get:
+      tags: [Materials]
+      summary: 获取本地素材库列表
+      operationId: listMaterials
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Material'
+
+  /api/videos/tasks:
+    get:
+      tags: [Videos]
+      summary: 获取内存任务和本地成片列表
+      operationId: listVideoTasks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductionTask'
+    post:
+      tags: [Videos]
+      summary: 提交单本视频制作任务
+      operationId: createVideoTask
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bookName:
+                  type: string
+                bookId:
+                  type: string
+                platform:
+                  type: string
+                chapterTitle:
+                  type: string
+      responses:
+        '202':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductionTask'
+        '404':
+          description: 未找到本地正文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/videos/tasks/batch:
+    post:
+      tags: [Videos]
+      summary: 批量提交视频制作任务
+      operationId: createVideoTasksBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [books]
+              properties:
+                books:
+                  type: array
+                  items:
+                    type: object
+                    required: [bookName, bookId, platform]
+                    properties:
+                      bookName:
+                        type: string
+                      bookId:
+                        type: string
+                      platform:
+                        type: string
+      responses:
+        '202':
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoTaskBatchResponse'
+        '400':
+          description: 请求无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 缺少本地正文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/videos/{id}/download:
+    get:
+      tags: [Videos]
+      summary: 下载本地成片
+      operationId: downloadVideo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 视频文件流
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 视频不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/novels/{id}/content:
+    get:
+      tags: [Novels]
+      summary: 获取本地小说正文预览
+      operationId: getNovelContent
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NovelContentResponse'
+        '400':
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 正文不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+components:
+  schemas:
+    ErrorBody:
+      type: object
+      properties:
+        error:
+          type: string
+
+    CommandStatus:
+      type: object
+      required: [name, ok, detail]
+      properties:
+        name:
+          type: string
+        ok:
+          type: boolean
+        detail:
+          type: string
+
+    PathStatus:
+      type: object
+      required: [name, path, ok]
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        ok:
+          type: boolean
+
+    HealthStatus:
+      type: object
+      required: [ok, commands, paths]
+      properties:
+        ok:
+          type: boolean
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommandStatus'
+        paths:
+          type: array
+          items:
+            $ref: '#/components/schemas/PathStatus'
+
+    ProductionTask:
+      type: object
+      required: [id, title, bookTitle, chapterTitle, status, progress, createdAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        bookTitle:
+          type: string
+        chapterTitle:
+          type: string
+        status:
+          type: string
+          enum: [Pending, Rendering, Completed, Failed]
+        progress:
+          type: integer
+        createdAt:
+          type: string
+        completedAt:
+          type: string
+        category:
+          type: string
+        failureCode:
+          type: string
+        videoUrl:
+          type: string
+
+    TomatoNovel:
+      type: object
+      required:
+        [id, name, author, wordCount, chapterCount, genre, creationStatus, permissionStatus, onShelfTime, latestUpdateTime, categoryText, distributors, downloadStatus]
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+          enum: [Fanqie, QiMao]
+        name:
+          type: string
+        author:
+          type: string
+        wordCount:
+          type: integer
+        chapterCount:
+          type: integer
+        genre:
+          type: integer
+        creationStatus:
+          type: integer
+        permissionStatus:
+          type: integer
+        onShelfTime:
+          type: string
+        latestUpdateTime:
+          type: string
+        categoryText:
+          type: string
+        distributors:
+          type: array
+          items:
+            type: string
+        firstSeen:
+          type: string
+        downloadStatus:
+          type: string
+          enum: [None, Pending, Downloaded, Failed]
+        downloadProgress:
+          type: integer
+
+    Material:
+      type: object
+      required: [id, type, name, url, category, useCount, status]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [Background, BGM, EndFrame, TopLayer]
+        name:
+          type: string
+        url:
+          type: string
+        thumbnail:
+          type: string
+        category:
+          type: string
+        useCount:
+          type: integer
+        status:
+          type: string
+          enum: [Pending, Approved, Rejected]
+        addedBy:
+          type: string
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+
+    VideoTaskBatchResponse:
+      type: object
+      required: [total, tasks]
+      properties:
+        total:
+          type: integer
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductionTask'
+
+    NovelContentResponse:
+      type: object
+      required: [content, file]
+      properties:
+        content:
+          type: string
+        file:
+          type: string

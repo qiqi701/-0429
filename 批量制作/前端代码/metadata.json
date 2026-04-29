@@ -1,0 +1,6 @@
+{
+  "name": "NovelScript AI - 小说推文视频生产平台",
+  "description": "面向内容创作者的在线小说导入与视频生产工具，支持单条与批量制作，涵盖番茄书源、文本预处理及滚屏成片。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["AI Text Rewriting", "Video Generation"]
+}

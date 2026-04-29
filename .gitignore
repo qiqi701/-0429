@@ -1,0 +1,29 @@
+.DS_Store
+.cursor/
+.pycache/
+.pycache_local/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.local
+**/.env.development.local
+**/.env.test.local
+**/.env.production.local
+
+# Frontend build and local runtime state
+批量制作/前端代码/node_modules/
+批量制作/前端代码/dist/
+批量制作/前端代码/.local-state/
+批量制作/前端代码/coverage/
+批量制作/前端代码/build/
+
+# Download outputs and caches
+批量制作/七猫小说下载/output/
+批量制作/番茄小说下载/logs/
+批量制作/番茄小说下载/01_批量生产/input/
+批量制作/番茄小说下载/01_批量生产/output/
+批量制作/番茄小说下载/生产系统/cache/
+
+# Video pipeline assets and renders
+批量制作/模板制作/素材库/
+批量制作/模板制作/输出/
