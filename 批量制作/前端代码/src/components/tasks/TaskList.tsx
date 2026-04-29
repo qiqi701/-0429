@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarDays, Download, RefreshCcw, Search, ChevronDown, Trash2 } from 'lucide-react';
+import { CalendarDays, Download, RefreshCcw, Search, ChevronDown, Trash2, PlayCircle, X } from 'lucide-react';
 import { ProductionTask } from '../../types';
 import { api } from '../../services/api';
 import { parseListTimeMs, productionTaskRecencyMs } from '../../utils/listTimeSort';
@@ -80,6 +80,24 @@ function taskMatchesDateFilter(task: ProductionTask, filter: DateFilter, customD
   return taskMs >= start.getTime();
 }
 
+function formatTaskElapsed(task: ProductionTask) {
+  const elapsed = Number(task.elapsedMs);
+  let ms = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
+  if (!ms && task.completedAt && task.createdAt) {
+    const start = parseListTimeMs(task.startedAt) || parseListTimeMs(task.createdAt);
+    const end = parseListTimeMs(task.completedAt);
+    if (start && end && end >= start) ms = end - start;
+  }
+  if (!ms) return task.status === 'Completed' ? '-' : '进行中';
+  const totalSec = Math.max(1, Math.round(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  if (min <= 0) return `${sec}秒`;
+  if (min < 60) return `${min}分${String(sec).padStart(2, '0')}秒`;
+  const hour = Math.floor(min / 60);
+  return `${hour}小时${String(min % 60).padStart(2, '0')}分`;
+}
+
 export default function TaskList() {
   const [tasks, setTasks] = React.useState<ProductionTask[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -93,6 +111,7 @@ export default function TaskList() {
   const [searchQuery, setSearchQuery] = React.useState('');
   const [listPage, setListPage] = React.useState(1);
   const [expandedLogId, setExpandedLogId] = React.useState<string | null>(null);
+  const [previewTask, setPreviewTask] = React.useState<ProductionTask | null>(null);
   const [downloadingIds, setDownloadingIds] = React.useState<string[]>([]);
   const [deletingIds, setDeletingIds] = React.useState<string[]>([]);
 
@@ -486,6 +505,7 @@ export default function TaskList() {
                 <th className="px-5 py-3.5 tracking-wider">属性/分类</th>
                 <th className="px-5 py-3.5 tracking-wider">执行状态</th>
                 <th className="px-5 py-3.5 tracking-wider">进度估算</th>
+                <th className="px-5 py-3.5 tracking-wider">制作耗时</th>
                 <th className="px-5 py-3.5 tracking-wider">更新时间</th>
                 <th className="px-5 py-3.5 tracking-wider text-center">操作面板</th>
               </tr>
@@ -578,11 +598,26 @@ export default function TaskList() {
                       </div>
                     </div>
                   </td>
+                  <td className="px-5 py-4 text-[11px] font-bold text-slate-600">
+                    {formatTaskElapsed(task)}
+                  </td>
                   <td className="px-5 py-4 text-[11px] text-slate-500">
                     {task.completedAt || task.createdAt}
                   </td>
 	                  <td className="px-5 py-4 text-center">
 	                    <div className="inline-flex items-center justify-center gap-2">
+	                      <button
+	                        onClick={() => setPreviewTask(task)}
+	                        disabled={task.status !== 'Completed' || !task.videoUrl}
+	                        className={`px-3 py-1 rounded text-[10px] font-bold inline-flex items-center gap-1 ${
+	                          task.status === 'Completed' && task.videoUrl
+	                            ? 'bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100'
+	                            : 'bg-slate-100 text-slate-400'
+	                        }`}
+	                      >
+	                        <PlayCircle size={12} />
+	                        预览
+	                      </button>
 	                      <button
 	                        onClick={() => void handleDownload(task)}
 	                        disabled={task.status !== 'Completed' || !task.videoUrl || downloadingIds.includes(task.id)}
@@ -611,14 +646,14 @@ export default function TaskList() {
               ))}
               {isLoading && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-sm font-medium text-slate-400">
+                  <td colSpan={8} className="px-5 py-12 text-center text-sm font-medium text-slate-400">
                     正在读取本地任务数据...
                   </td>
                 </tr>
               )}
               {!isLoading && filteredTasks.length === 0 && tasks.length > 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-sm font-medium text-slate-400">
+                  <td colSpan={8} className="px-5 py-12 text-center text-sm font-medium text-slate-400">
                     当前筛选条件下没有匹配任务
                   </td>
                 </tr>
@@ -633,6 +668,34 @@ export default function TaskList() {
           onPageChange={setListPage}
         />
       </div>
+
+      {previewTask && previewTask.videoUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 px-4 py-6">
+          <div className="w-full max-w-3xl rounded-lg bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-black text-slate-800">{previewTask.title}</div>
+                <div className="text-[11px] font-bold text-slate-400">制作耗时：{formatTaskElapsed(previewTask)}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTask(null)}
+                className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="bg-slate-950">
+              <video
+                src={previewTask.videoUrl}
+                controls
+                autoPlay
+                className="mx-auto max-h-[72vh] w-full bg-black"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

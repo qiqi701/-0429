@@ -62,6 +62,11 @@ export interface ProductionTask {
   kind?: TaskKind;
   parentTaskId?: string;
   childTaskIds?: string[];
+  startedAt?: string;
+  elapsedMs?: number;
+  creatorAccountId?: string;
+  creatorUsername?: string;
+  creatorNickname?: string;
 }
 
 export interface Material {

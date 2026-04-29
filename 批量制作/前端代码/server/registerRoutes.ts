@@ -306,6 +306,15 @@ function requirePermission(permission: AppPermission) {
   };
 }
 
+function taskCreatorFromRequest(req: Request) {
+  const account = (req as AuthedRequest).authAccount;
+  return {
+    creatorAccountId: account?.id,
+    creatorUsername: account?.username,
+    creatorNickname: account?.nickname,
+  };
+}
+
 function sanitizeAccountList(accounts: StoredUserAccount[]) {
   return accounts.map((item) => sanitizeAuthUser(item));
 }
@@ -1419,6 +1428,7 @@ export function registerRoutes(app: Application) {
     const maxRenderTasks = parseMaxRenderTasks(req.body);
     const chapterNos = parseChapterNos(req.body);
     try {
+      const creator = taskCreatorFromRequest(req);
       const task = enqueueVideoBookTask({
         title: `视频生产：${matchedNovel.title}`,
         matchedNovel,
@@ -1434,6 +1444,7 @@ export function registerRoutes(app: Application) {
         layout,
         chapterNos,
         maxRenderTasks,
+        ...creator,
       });
       res.status(202).json({ total: 1, tasks: [task] });
     } catch (error) {
@@ -1493,6 +1504,7 @@ export function registerRoutes(app: Application) {
     }
 
     try {
+      const creator = taskCreatorFromRequest(req);
       const tasks = taskInputs.map(({ bookName, matchedNovel, platform }) =>
         enqueueVideoBookTask({
           title: `视频生产：${bookName}`,
@@ -1508,6 +1520,7 @@ export function registerRoutes(app: Application) {
           bgmId,
           layout,
           maxRenderTasks,
+          ...creator,
         }),
       );
 

@@ -555,15 +555,45 @@ function createRuntimeTask(options: ScriptTaskOptions, status: RuntimeTaskState)
     createdAt: nowText(),
     kind: options.kind || 'script',
     parentTaskId: options.parentTaskId,
+    creatorAccountId: options.creatorAccountId,
+    creatorUsername: options.creatorUsername,
+    creatorNickname: options.creatorNickname,
     logs: [],
   };
   return task;
+}
+
+function resolveRenderedOutputFileFromLogs(task: RuntimeTask): string | null {
+  const flat = (task.logs || []).join('').replace(/\r\n/g, '\n');
+  const matches = Array.from(flat.matchAll(/输出:\s*([^\n\r]+\.mp4)/g));
+  const latest = matches[matches.length - 1]?.[1]?.trim();
+  if (!latest) return null;
+  const targetName = path.basename(latest);
+  if (!targetName) return null;
+  const candidates = walkFiles(outputDir, new Set(['.mp4']))
+    .filter((file) => path.basename(file) === targetName)
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  return candidates[0] || null;
+}
+
+function attachRenderedOutput(task: RuntimeTask) {
+  const file = resolveRenderedOutputFileFromLogs(task);
+  if (!file) return;
+  task.output = file;
+  const relative = path.relative(outputDir, file);
+  task.videoUrl = `/api/videos/${base64UrlEncode(relative)}/download`;
+}
+
+function taskElapsedMs(task: RuntimeTask) {
+  const startedMs = Date.parse(task.startedAt || task.createdAt || '');
+  return Number.isFinite(startedMs) ? Math.max(0, Date.now() - startedMs) : undefined;
 }
 
 function runScriptTask(task: RuntimeTask, options: ScriptTaskOptions, onDone?: () => void) {
   const taskStartMs = Date.now();
   task.status = 'Rendering';
   task.progress = Math.max(task.progress, 5);
+  task.startedAt = nowText();
   appendTaskLog(task, `[${nowText()}] 开始执行：${options.args.join(' ')}`);
   syncRuntimeTasks({ task, type: 'updated', message: '任务开始执行' });
   const child = spawn(options.command || 'python3', options.args, {
@@ -604,6 +634,7 @@ function runScriptTask(task: RuntimeTask, options: ScriptTaskOptions, onDone?: (
     task.progress = 100;
     task.failureCode = error.message;
     task.completedAt = nowText();
+    task.elapsedMs = Date.now() - taskStartMs;
     syncRuntimeTasks({ task, type: 'failed', message: error.message });
     finish();
   });
@@ -612,10 +643,12 @@ function runScriptTask(task: RuntimeTask, options: ScriptTaskOptions, onDone?: (
     task.status = code === 0 ? 'Completed' : 'Failed';
     task.progress = 100;
     task.completedAt = nowText();
+    task.elapsedMs = Date.now() - taskStartMs;
     if (code !== 0) {
       task.failureCode = scriptExitFailureMessage(task, code);
     }
     if (task.kind === 'render' && code === 0) {
+      attachRenderedOutput(task);
       invalidateOutputVideoIndex();
     }
     if (code === 0 && isAutoAiChapterOnImportEnabled() && (options.args || [])[0] === 'download_selected_books.py') {
@@ -1049,6 +1082,7 @@ function monitorVideoBookChildren(parentTask: RuntimeTask, childTasks: RuntimeTa
       clearInterval(timer);
       parentTask.progress = 100;
       parentTask.completedAt = nowText();
+      parentTask.elapsedMs = taskElapsedMs(parentTask);
       if (failedCount > 0) {
         parentTask.status = 'Failed';
         parentTask.failureCode = `${failedCount}/${childTasks.length} 个子任务失败`;
@@ -1071,6 +1105,7 @@ function monitorVideoBookChildren(parentTask: RuntimeTask, childTasks: RuntimeTa
 export async function runVideoBookTask(task: RuntimeTask, options: VideoBookTaskOptions) {
   task.status = 'Rendering';
   task.progress = Math.max(task.progress, 5);
+  task.startedAt = nowText();
   appendTaskLog(task, `[${nowText()}] 开始准备视频任务：${options.matchedNovel.title}`);
 
   try {
@@ -1163,8 +1198,8 @@ export async function runVideoBookTask(task: RuntimeTask, options: VideoBookTask
     const childTasks = toRender.map((no, index) =>
       enqueueVideoTask({
         title: `视频生产：${options.matchedNovel.title} · 任务${String(no).padStart(2, '0')}`,
-        cwd: templateDir,
-        args: buildVideoTaskArgs(options.matchedNovel.seq, {
+      cwd: templateDir,
+      args: buildVideoTaskArgs(options.matchedNovel.seq, {
           backgroundId: materialPlan.backgroundId,
           topLayerId: materialPlan.topLayerId,
           endFrameId: materialPlan.endFrameId,
@@ -1182,11 +1217,14 @@ export async function runVideoBookTask(task: RuntimeTask, options: VideoBookTask
           ? `${options.chapterTitle} · 任务${String(no).padStart(2, '0')}`
           : `任务${String(no).padStart(2, '0')}`,
         category: options.renderCategory,
-        platform: options.platform,
-        novelSourceFile: sourceFile,
-        parentTaskId: task.id,
-      }),
-    );
+      platform: options.platform,
+      novelSourceFile: sourceFile,
+      parentTaskId: task.id,
+      creatorAccountId: options.creatorAccountId,
+      creatorUsername: options.creatorUsername,
+      creatorNickname: options.creatorNickname,
+    }),
+  );
 
     monitorVideoBookChildren(task, childTasks);
   } catch (error) {
@@ -1194,6 +1232,7 @@ export async function runVideoBookTask(task: RuntimeTask, options: VideoBookTask
     task.progress = 100;
     task.failureCode = error instanceof Error ? error.message : '视频任务准备失败';
     task.completedAt = nowText();
+    task.elapsedMs = taskElapsedMs(task);
     appendTaskLog(task, `[${nowText()}] 视频任务准备失败：${task.failureCode}`);
     syncRuntimeTasks({ task, type: 'failed', message: task.failureCode });
   }
@@ -1246,6 +1285,9 @@ export function enqueueVideoBookTask(options: VideoBookTaskOptions) {
       chapterTitle: options.chapterTitle || '等待拆分',
       platform: options.platform,
       category: options.queueCategory,
+      creatorAccountId: options.creatorAccountId,
+      creatorUsername: options.creatorUsername,
+      creatorNickname: options.creatorNickname,
     },
     'Pending',
   );
@@ -1271,7 +1313,24 @@ export function getHasActiveRuntimeWork() {
 }
 
 export function listVideoTasks() {
-  const completed = listIndexedOutputVideos();
+  const completedRuntimeByOutput = new Map(
+    runtimeTasks
+      .filter((task) => task.status === 'Completed' && task.kind === 'render' && task.output)
+      .map((task) => [path.resolve(String(task.output)), task]),
+  );
+  const completed = listIndexedOutputVideos().map((entry) => {
+    const file = String((entry as { file?: string }).file || '');
+    const matchedRuntime = file ? completedRuntimeByOutput.get(path.resolve(file)) : undefined;
+    if (!matchedRuntime) return entry;
+    return {
+      ...entry,
+      startedAt: matchedRuntime.startedAt,
+      elapsedMs: matchedRuntime.elapsedMs,
+      creatorAccountId: matchedRuntime.creatorAccountId,
+      creatorUsername: matchedRuntime.creatorUsername,
+      creatorNickname: matchedRuntime.creatorNickname,
+    };
+  });
 
   const runtimeVideoTasks = runtimeTasks
     .filter((task) => {

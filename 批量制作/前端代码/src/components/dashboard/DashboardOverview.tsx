@@ -11,10 +11,40 @@ import {
 } from 'lucide-react';
 import { Material, ProductionTask, TomatoNovel } from '../../types';
 import { api } from '../../services/api';
-import { productionTaskRecencyMs, sortByLatestTimeDesc } from '../../utils/listTimeSort';
+import { parseListTimeMs, productionTaskRecencyMs, sortByLatestTimeDesc } from '../../utils/listTimeSort';
 
 function numberText(value: number) {
   return new Intl.NumberFormat('zh-CN').format(value);
+}
+
+type AccountStatsRange = 'day' | 'week' | 'month';
+
+function startOfLocalDay(date: Date) {
+  const next = new Date(date);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+function accountRangeStart(range: AccountStatsRange) {
+  const start = startOfLocalDay(new Date());
+  if (range === 'week') {
+    const day = start.getDay() || 7;
+    start.setDate(start.getDate() - day + 1);
+  }
+  if (range === 'month') {
+    start.setDate(1);
+  }
+  return start.getTime();
+}
+
+function accountRangeLabel(range: AccountStatsRange) {
+  if (range === 'day') return '今天';
+  if (range === 'week') return '本周';
+  return '本月';
+}
+
+function taskCreatorLabel(task: ProductionTask) {
+  return task.creatorNickname || task.creatorUsername || '未知账号';
 }
 
 function taskStatusLabel(task: ProductionTask) {
@@ -36,6 +66,7 @@ export default function DashboardOverview({
   const [tasks, setTasks] = React.useState<ProductionTask[]>([]);
   const [books, setBooks] = React.useState<TomatoNovel[]>([]);
   const [materials, setMaterials] = React.useState<Material[]>([]);
+  const [accountStatsRange, setAccountStatsRange] = React.useState<AccountStatsRange>('day');
   const [isHealthy, setIsHealthy] = React.useState(true);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -100,6 +131,20 @@ export default function DashboardOverview({
     const pool = activeTasks.length > 0 ? activeTasks : tasks;
     return sortByLatestTimeDesc(pool, productionTaskRecencyMs).slice(0, 5);
   }, [activeTasks, tasks]);
+  const accountStats = React.useMemo(() => {
+    const startMs = accountRangeStart(accountStatsRange);
+    const rows = new Map<string, { account: string; count: number; latestMs: number }>();
+    for (const task of completedTasks) {
+      const taskMs = Math.max(parseListTimeMs(task.completedAt), parseListTimeMs(task.createdAt));
+      if (!taskMs || taskMs < startMs) continue;
+      const account = taskCreatorLabel(task);
+      const row = rows.get(account) || { account, count: 0, latestMs: 0 };
+      row.count += 1;
+      row.latestMs = Math.max(row.latestMs, taskMs);
+      rows.set(account, row);
+    }
+    return Array.from(rows.values()).sort((a, b) => b.count - a.count || b.latestMs - a.latestMs);
+  }, [accountStatsRange, completedTasks]);
 
   const stats = [
     {
@@ -158,6 +203,60 @@ export default function DashboardOverview({
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="bg-white rounded-lg border border-slate-200 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-1.5 h-4 bg-emerald-500 rounded-full"></div>
+            <div>
+              <h3 className="font-bold text-slate-800 text-sm">账号成片统计</h3>
+              <p className="text-[10px] font-bold text-slate-400 mt-0.5">{accountRangeLabel(accountStatsRange)}每个账号完成的视频数</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+            {([
+              ['day', '每天'],
+              ['week', '每周'],
+              ['month', '每月'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setAccountStatsRange(value)}
+                className={`px-3 py-1.5 rounded-md text-[11px] font-black transition-all ${
+                  accountStatsRange === value ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {accountStats.slice(0, 8).map((row, index) => (
+            <div key={row.account} className="px-5 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span className="w-6 text-center text-[10px] font-black text-slate-300">#{index + 1}</span>
+                <span className="text-sm font-bold text-slate-700">{row.account}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="h-1.5 w-28 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500"
+                    style={{ width: `${Math.max(8, Math.min(100, (row.count / Math.max(1, accountStats[0]?.count || 1)) * 100))}%` }}
+                  />
+                </div>
+                <span className="min-w-12 text-right text-sm font-black text-slate-800">{numberText(row.count)}</span>
+              </div>
+            </div>
+          ))}
+          {accountStats.length === 0 && (
+            <div className="px-5 py-8 text-center text-sm font-medium text-slate-400">
+              {accountRangeLabel(accountStatsRange)}还没有带账号记录的完成视频
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
